@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
+import apiRouter from './server/src/routes/api.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -12,10 +13,8 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
 
-  // API health endpoint
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'LeadFlow CRM API' });
-  });
+  // Mount REST API routes
+  app.use('/api', apiRouter);
 
   // API 404 handler
   app.use('/api', (_req, res) => {

@@ -1,7 +1,12 @@
 {
-  "projectId": "leadflow-crm-demo",
-  "firestoreDatabaseId": "(default)",
-  "storageBucket": "leadflow-crm-demo.appspot.com",
-  "apiKey": "AIzaSyDummyKeyForBuildAndDev12345",
-  "authDomain": "leadflow-crm-demo.firebaseapp.com"
+  "projectId": "gen-lang-client-0923645093",
+  "appId": "1:805510997237:web:e17847ae02c6f448dbd1bc",
+  "apiKey": "AIzaSyDwC-jycMAijRer3sdrUBjp5asIaf-AjCg",
+  "authDomain": "gen-lang-client-0923645093.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-2ff37d36-7f69-44c0-b3ae-c33597f40c35",
+  "storageBucket": "gen-lang-client-0923645093.firebasestorage.app",
+  "messagingSenderId": "805510997237",
+  "measurementId": "",
+  "oAuthClientId": "805510997237-m1c98mfgjpbloag01tkn8qpjs8onth8t.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

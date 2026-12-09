@@ -1,0 +1,7 @@
+{
+  "projectId": "leadflow-crm-demo",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "leadflow-crm-demo.appspot.com",
+  "apiKey": "AIzaSyDummyKeyForBuildAndDev12345",
+  "authDomain": "leadflow-crm-demo.firebaseapp.com"
+}

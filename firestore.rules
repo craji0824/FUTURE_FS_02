@@ -1,0 +1,756 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVE HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'craji0824@gmail.com';
+    }
+
+    function hasUserProfile() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        hasUserProfile() &&
+        currentUserData().role == 'Admin' &&
+        currentUserData().status == 'Active'
+      );
+    }
+
+    function isSalesManager() {
+      return isVerified() &&
+        hasUserProfile() &&
+        currentUserData().role == 'Sales Manager' &&
+        currentUserData().status == 'Active';
+    }
+
+    function isManagerOrAdmin() {
+      return isAdmin() || isSalesManager();
+    }
+
+    function isActiveUser() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        hasUserProfile() &&
+        currentUserData().status == 'Active'
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'department', 'phone',
+          'status', 'avatarInitials', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'department', 'phone',
+          'status', 'avatarInitials', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['Admin', 'Sales Manager', 'Sales Representative'] &&
+        data.department is string && data.department.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.status in ['Active', 'Inactive'] &&
+        data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamDirectory(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'role', 'department', 'status', 'avatarInitials', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'department', 'status', 'avatarInitials', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['Admin', 'Sales Manager', 'Sales Representative'] &&
+        data.department is string && data.department.size() <= 80 &&
+        data.status in ['Active', 'Inactive'] &&
+        data.avatarInitials is string && data.avatarInitials.size() >= 1 && data.avatarInitials.size() <= 4 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'leadCode', 'fullName', 'email', 'phone', 'companyName', 'jobTitle',
+          'source', 'industry', 'location', 'status', 'priority', 'assignedTo',
+          'assignedToName', 'estimatedValue', 'lastContactedAt', 'nextFollowUpAt',
+          'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'leadCode', 'fullName', 'email', 'phone', 'companyName', 'jobTitle',
+          'source', 'industry', 'location', 'status', 'priority', 'assignedTo',
+          'assignedToName', 'estimatedValue', 'lastContactedAt', 'nextFollowUpAt',
+          'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.leadCode is string && data.leadCode.size() >= 3 && data.leadCode.size() <= 32 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.companyName is string && data.companyName.size() <= 120 &&
+        data.jobTitle is string && data.jobTitle.size() <= 100 &&
+        data.source in ['Website', 'Referral', 'LinkedIn', 'Cold Outreach', 'Paid Ads', 'Event', 'Partner', 'Other'] &&
+        data.industry is string && data.industry.size() <= 80 &&
+        data.location is string && data.location.size() <= 120 &&
+        data.status in ['New', 'Contacted', 'Qualified', 'Proposal Sent', 'Negotiation', 'Converted', 'Lost'] &&
+        data.priority in ['High', 'Medium', 'Low'] &&
+        isValidId(data.assignedTo) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.estimatedValue is number && data.estimatedValue >= 0 && data.estimatedValue <= 1000000000 &&
+        data.lastContactedAt is string && data.lastContactedAt.size() <= 40 &&
+        data.nextFollowUpAt is string && data.nextFollowUpAt.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll([
+          'fullName', 'email', 'phone', 'companyId', 'companyName', 'jobTitle',
+          'address', 'associatedLeadId', 'ownerId', 'ownerName', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fullName', 'email', 'phone', 'companyId', 'companyName', 'jobTitle',
+          'address', 'associatedLeadId', 'ownerId', 'ownerName', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() <= 120 &&
+        data.jobTitle is string && data.jobTitle.size() <= 100 &&
+        data.address is string && data.address.size() <= 240 &&
+        data.associatedLeadId is string && data.associatedLeadId.size() <= 128 &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll([
+          'name', 'industry', 'website', 'email', 'phone', 'address', 'size',
+          'annualRevenue', 'ownerId', 'ownerName', 'description', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'industry', 'website', 'email', 'phone', 'address', 'size',
+          'annualRevenue', 'ownerId', 'ownerName', 'description', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.industry is string && data.industry.size() <= 80 &&
+        data.website is string && data.website.size() <= 200 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 240 &&
+        data.size in ['1-10', '11-50', '51-200', '201-500', '501-1000', '1000+'] &&
+        data.annualRevenue is number && data.annualRevenue >= 0 && data.annualRevenue <= 1000000000000 &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeal(data) {
+      return data.keys().hasAll([
+          'title', 'contactId', 'contactName', 'companyId', 'companyName', 'value',
+          'stage', 'expectedCloseDate', 'assignedTo', 'assignedToName',
+          'probability', 'description', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'contactId', 'contactName', 'companyId', 'companyName', 'value',
+          'stage', 'expectedCloseDate', 'assignedTo', 'assignedToName',
+          'probability', 'description', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.contactId is string && data.contactId.size() <= 128 &&
+        data.contactName is string && data.contactName.size() <= 120 &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() <= 140 &&
+        data.value is number && data.value >= 0 && data.value <= 1000000000 &&
+        data.stage in ['New Opportunity', 'Qualification', 'Proposal', 'Negotiation', 'Won', 'Lost'] &&
+        data.expectedCloseDate is string && data.expectedCloseDate.size() <= 40 &&
+        isValidId(data.assignedTo) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.probability is number && data.probability >= 0 && data.probability <= 100 &&
+        data.description is string && data.description.size() <= 2000 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'relatedLeadId', 'relatedLeadName',
+          'relatedContactId', 'relatedContactName', 'assignedTo', 'assignedToName',
+          'dueDate', 'priority', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'description', 'relatedLeadId', 'relatedLeadName',
+          'relatedContactId', 'relatedContactName', 'assignedTo', 'assignedToName',
+          'dueDate', 'priority', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 1500 &&
+        data.relatedLeadId is string && data.relatedLeadId.size() <= 128 &&
+        data.relatedLeadName is string && data.relatedLeadName.size() <= 120 &&
+        data.relatedContactId is string && data.relatedContactId.size() <= 128 &&
+        data.relatedContactName is string && data.relatedContactName.size() <= 120 &&
+        isValidId(data.assignedTo) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 40 &&
+        data.priority in ['High', 'Medium', 'Low'] &&
+        data.status in ['Pending', 'In Progress', 'Completed', 'Overdue'] &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll([
+          'entityType', 'entityId', 'entityName', 'action', 'details',
+          'actorId', 'actorName', 'ownerId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'entityType', 'entityId', 'entityName', 'action', 'details',
+          'actorId', 'actorName', 'ownerId', 'createdAt'
+        ]) &&
+        data.entityType in ['lead', 'contact', 'company', 'deal', 'task', 'team'] &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.entityName is string && data.entityName.size() >= 1 && data.entityName.size() <= 160 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.details is string && data.details.size() <= 1000 &&
+        isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientId', 'type', 'title', 'message', 'relatedEntityType',
+          'relatedEntityId', 'isRead', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recipientId', 'type', 'title', 'message', 'relatedEntityType',
+          'relatedEntityId', 'isRead', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.recipientId) &&
+        data.type in ['lead_assigned', 'followup_due', 'task_overdue', 'deal_updated', 'deal_won', 'deal_lost', 'team_member'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.relatedEntityType is string && data.relatedEntityType.size() <= 40 &&
+        data.relatedEntityId is string && data.relatedEntityId.size() <= 128 &&
+        data.isRead is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEvent(data) {
+      return data.keys().hasAll([
+          'title', 'type', 'startTime', 'endTime', 'relatedEntityType',
+          'relatedEntityId', 'relatedEntityName', 'assignedTo', 'assignedToName',
+          'location', 'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'type', 'startTime', 'endTime', 'relatedEntityType',
+          'relatedEntityId', 'relatedEntityName', 'assignedTo', 'assignedToName',
+          'location', 'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.type in ['Meeting', 'Follow-up', 'Call', 'Demo', 'Task Reminder'] &&
+        data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 40 &&
+        data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 40 &&
+        data.relatedEntityType is string && data.relatedEntityType.size() <= 40 &&
+        data.relatedEntityId is string && data.relatedEntityId.size() <= 128 &&
+        data.relatedEntityName is string && data.relatedEntityName.size() <= 140 &&
+        isValidId(data.assignedTo) &&
+        data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 100 &&
+        data.location is string && data.location.size() <= 200 &&
+        data.notes is string && data.notes.size() <= 1500 &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'scope', 'organizationName', 'currency', 'fiscalYearStart',
+          'defaultLeadSource', 'monthlyRevenueTarget', 'notificationsEnabled',
+          'emailDigestEnabled', 'themePreference', 'ownerId', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'scope', 'organizationName', 'currency', 'fiscalYearStart',
+          'defaultLeadSource', 'monthlyRevenueTarget', 'notificationsEnabled',
+          'emailDigestEnabled', 'themePreference', 'ownerId', 'updatedAt'
+        ]) &&
+        data.scope in ['workspace', 'user'] &&
+        data.organizationName is string && data.organizationName.size() <= 120 &&
+        data.currency in ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD'] &&
+        data.fiscalYearStart is string && data.fiscalYearStart.size() <= 20 &&
+        data.defaultLeadSource is string && data.defaultLeadSource.size() <= 60 &&
+        data.monthlyRevenueTarget is number && data.monthlyRevenueTarget >= 0 && data.monthlyRevenueTarget <= 1000000000 &&
+        data.notificationsEnabled is bool &&
+        data.emailDigestEnabled is bool &&
+        data.themePreference in ['light', 'dark', 'system'] &&
+        isValidId(data.ownerId) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. Users (PII-isolated: owner or Manager/Admin only)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isManagerOrAdmin());
+      allow list: if isManagerOrAdmin() && resource.data.uid is string;
+
+      allow create: if isVerified() && isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isBootstrapAdmin() && userId == request.auth.uid && incoming().role == 'Admin' && incoming().status == 'Active') ||
+          (userId == request.auth.uid && incoming().role == 'Sales Representative' && incoming().status == 'Active' && incoming().email == request.auth.token.email)
+        );
+
+      allow update: if isVerified() && isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'department', 'phone', 'status', 'avatarInitials', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'phone', 'avatarInitials', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // 1b. Team Directory (Non-PII split collection for assignment & leaderboards)
+    match /teamDirectory/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isActiveUser());
+      allow list: if isActiveUser() && (resource.data.status == 'Active' || isManagerOrAdmin());
+
+      allow create: if isVerified() && isValidId(userId) &&
+        isValidTeamDirectory(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isBootstrapAdmin() && userId == request.auth.uid && incoming().role == 'Admin' && incoming().status == 'Active') ||
+          (userId == request.auth.uid && incoming().role == 'Sales Representative' && incoming().status == 'Active')
+        );
+
+      allow update: if isVerified() && isValidId(userId) &&
+        isValidTeamDirectory(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'status', 'avatarInitials', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'avatarInitials', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // 2. Leads
+    match /leads/{leadId} {
+      allow get: if isActiveUser() && isValidId(leadId) && (
+        isManagerOrAdmin() ||
+        existing().assignedTo == request.auth.uid ||
+        existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() ||
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(leadId) &&
+        isValidLead(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isManagerOrAdmin() ||
+          incoming().assignedTo == request.auth.uid
+        );
+
+      allow update: if isActiveUser() && isValidId(leadId) &&
+        isValidLead(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().leadCode == existing().leadCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isSalesManager() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'email', 'phone', 'companyName', 'jobTitle', 'source',
+            'industry', 'location', 'status', 'priority', 'assignedTo', 'assignedToName',
+            'estimatedValue', 'lastContactedAt', 'nextFollowUpAt', 'notes', 'updatedAt'
+          ])) ||
+          (
+            (existing().assignedTo == request.auth.uid || existing().ownerId == request.auth.uid) &&
+            !(existing().status in ['Converted', 'Lost']) &&
+            incoming().assignedTo == existing().assignedTo &&
+            incoming().assignedToName == existing().assignedToName &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phone', 'companyName', 'jobTitle', 'source',
+              'industry', 'location', 'status', 'priority', 'estimatedValue',
+              'lastContactedAt', 'nextFollowUpAt', 'notes', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isManagerOrAdmin() && isValidId(leadId);
+    }
+
+    // 3. Contacts
+    match /contacts/{contactId} {
+      allow get: if isActiveUser() && isValidId(contactId) && (
+        isManagerOrAdmin() || existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(contactId) &&
+        isValidContact(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isActiveUser() && isValidId(contactId) &&
+        isValidContact(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          ((isSalesManager() || existing().ownerId == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phone', 'companyId', 'companyName',
+              'jobTitle', 'address', 'associatedLeadId', 'ownerName', 'notes', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isActiveUser() && isValidId(contactId) && (
+        isManagerOrAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    // 4. Companies
+    match /companies/{companyId} {
+      allow get: if isActiveUser() && isValidId(companyId) && (
+        isManagerOrAdmin() || existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isActiveUser() && isValidId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          ((isSalesManager() || existing().ownerId == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'industry', 'website', 'email', 'phone', 'address',
+              'size', 'annualRevenue', 'ownerName', 'description', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isManagerOrAdmin() && isValidId(companyId);
+    }
+
+    // 5. Deals & Sales Pipeline
+    match /deals/{dealId} {
+      allow get: if isActiveUser() && isValidId(dealId) && (
+        isManagerOrAdmin() ||
+        existing().assignedTo == request.auth.uid ||
+        existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() ||
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(dealId) &&
+        isValidDeal(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isManagerOrAdmin() ||
+          incoming().assignedTo == request.auth.uid
+        );
+
+      allow update: if isActiveUser() && isValidId(dealId) &&
+        isValidDeal(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isSalesManager() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'contactId', 'contactName', 'companyId', 'companyName',
+            'value', 'stage', 'expectedCloseDate', 'assignedTo', 'assignedToName',
+            'probability', 'description', 'updatedAt'
+          ])) ||
+          (
+            (existing().assignedTo == request.auth.uid || existing().ownerId == request.auth.uid) &&
+            !(existing().stage in ['Won', 'Lost']) &&
+            incoming().assignedTo == existing().assignedTo &&
+            incoming().assignedToName == existing().assignedToName &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'contactId', 'contactName', 'companyId', 'companyName',
+              'value', 'stage', 'expectedCloseDate', 'probability', 'description', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isManagerOrAdmin() && isValidId(dealId);
+    }
+
+    // 6. Tasks
+    match /tasks/{taskId} {
+      allow get: if isActiveUser() && isValidId(taskId) && (
+        isManagerOrAdmin() ||
+        existing().assignedTo == request.auth.uid ||
+        existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() ||
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(taskId) &&
+        isValidTask(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isManagerOrAdmin() ||
+          incoming().assignedTo == request.auth.uid
+        );
+
+      allow update: if isActiveUser() && isValidId(taskId) &&
+        isValidTask(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isSalesManager() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'relatedLeadId', 'relatedLeadName',
+            'relatedContactId', 'relatedContactName', 'assignedTo', 'assignedToName',
+            'dueDate', 'priority', 'status', 'updatedAt'
+          ])) ||
+          (
+            (existing().assignedTo == request.auth.uid || existing().ownerId == request.auth.uid) &&
+            existing().status != 'Completed' &&
+            incoming().assignedTo == existing().assignedTo &&
+            incoming().assignedToName == existing().assignedToName &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'relatedLeadId', 'relatedLeadName',
+              'relatedContactId', 'relatedContactName', 'dueDate', 'priority', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isActiveUser() && isValidId(taskId) && (
+        isManagerOrAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    // 7. Activities (Append-only immutable audit log)
+    match /activities/{activityId} {
+      allow get: if isActiveUser() && isValidId(activityId) && (
+        isManagerOrAdmin() ||
+        existing().ownerId == request.auth.uid ||
+        existing().actorId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() ||
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.actorId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(activityId) &&
+        isValidActivity(incoming()) &&
+        incoming().actorId == request.auth.uid &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+
+    // 8. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isActiveUser() && isValidId(notificationId) && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isActiveUser() && (
+        resource.data.recipientId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isActiveUser() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().isRead == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isManagerOrAdmin() || incoming().recipientId == request.auth.uid
+        );
+
+      allow update: if isActiveUser() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().recipientId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']))
+        );
+
+      allow delete: if isActiveUser() && isValidId(notificationId) && (
+        existing().recipientId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 9. Calendar Events
+    match /calendarEvents/{eventId} {
+      allow get: if isActiveUser() && isValidId(eventId) && (
+        isManagerOrAdmin() ||
+        existing().assignedTo == request.auth.uid ||
+        existing().ownerId == request.auth.uid
+      );
+
+      allow list: if isActiveUser() && (
+        isManagerOrAdmin() ||
+        resource.data.assignedTo == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isActiveUser() && isValidId(eventId) &&
+        isValidCalendarEvent(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isManagerOrAdmin() || incoming().assignedTo == request.auth.uid
+        );
+
+      allow update: if isActiveUser() && isValidId(eventId) &&
+        isValidCalendarEvent(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isSalesManager() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'type', 'startTime', 'endTime', 'relatedEntityType',
+            'relatedEntityId', 'relatedEntityName', 'assignedTo', 'assignedToName',
+            'location', 'notes', 'updatedAt'
+          ])) ||
+          ((existing().assignedTo == request.auth.uid || existing().ownerId == request.auth.uid) &&
+            incoming().assignedTo == existing().assignedTo &&
+            incoming().assignedToName == existing().assignedToName &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'type', 'startTime', 'endTime', 'relatedEntityType',
+              'relatedEntityId', 'relatedEntityName', 'location', 'notes', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isActiveUser() && isValidId(eventId) && (
+        isManagerOrAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    // 10. Settings (workspace config + per-user preferences)
+    match /settings/{settingId} {
+      allow get: if isActiveUser() && isValidId(settingId) && (
+        settingId == 'workspace' ||
+        settingId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isActiveUser() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid || resource.data.scope == 'workspace'
+      );
+
+      allow create: if isActiveUser() && isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time && (
+          (settingId == 'workspace' && isAdmin() && incoming().scope == 'workspace' && incoming().ownerId == request.auth.uid) ||
+          (settingId == request.auth.uid && incoming().scope == 'user' && incoming().ownerId == request.auth.uid)
+        );
+
+      allow update: if isActiveUser() && isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().scope == existing().scope &&
+        incoming().updatedAt == request.time && (
+          (settingId == 'workspace' && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'organizationName', 'currency', 'fiscalYearStart', 'defaultLeadSource',
+            'monthlyRevenueTarget', 'notificationsEnabled', 'emailDigestEnabled',
+            'themePreference', 'ownerId', 'updatedAt'
+          ])) ||
+          (settingId == request.auth.uid && incoming().ownerId == existing().ownerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'notificationsEnabled', 'emailDigestEnabled', 'themePreference', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin() && isValidId(settingId) && settingId != 'workspace';
+    }
+  }
+}

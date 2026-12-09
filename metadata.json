@@ -1,0 +1,6 @@
+{
+  "name": "LeadFlow CRM",
+  "description": "Enterprise Customer Relationship Management (CRM) platform for managing leads, contacts, companies, deals, tasks, and sales analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
